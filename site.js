@@ -14,6 +14,7 @@
   let view = 'home';           // home | item | cart | confirm | orders
   let curItem = null, curSize = null, curAddons = [], curQty = 1, curNotes = '';
   let lastOrderId = null;
+  let returnScroll = 0;
 
   function read(k, f) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : f; } catch (e) { return f; } }
   function write(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
@@ -54,7 +55,7 @@
       <a href="#" data-nav="home" class="${active === 'home' ? 'on' : ''}">🏠 الرئيسية</a>
       <a href="#" data-nav="home" class="">📋 المنيو</a>
       <a href="#" data-nav="orders" class="${active === 'orders' ? 'on' : ''}">🧾 طلباتي</a>
-      <a href="#" data-nav="cart" class="${active === 'cart' ? 'on' : ''}">🧺 السلة</a>
+      <a href="#" data-nav="cart" class="${active === 'cart' ? 'on' : ''}">🧺 السلة${cartCount() ? ' (' + C.fmt(cartCount()) + ')' : ''}</a>
     </nav>`;
   }
 
@@ -193,16 +194,43 @@
 
   /* ---------- render + bind ---------- */
   const app = document.getElementById('app');
-  function render() {
+  function render(keepScroll) {
     app.innerHTML = view === 'home' ? vHome() : view === 'item' ? vItem() : view === 'cart' ? vCart() : view === 'confirm' ? vConfirm() : vOrders();
     bind();
-    window.scrollTo(0, 0);
+    window.scrollTo(0, keepScroll ? returnScroll : 0);
   }
-  function go(v) { view = v; render(); }
+
+  /* ---------- added-to-cart feedback ---------- */
+  let toastTimer = null;
+  function toast(title, sub) {
+    let el = document.getElementById('s-toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 's-toast';
+      el.className = 's-toast';
+      el.onclick = () => { el.classList.remove('on'); go('cart'); };
+      document.body.appendChild(el);
+    }
+    el.innerHTML = '<b>' + esc(title) + '</b>' + (sub ? '<span>' + esc(sub) + '</span>' : '');
+    el.classList.add('on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('on'), 3200);
+  }
+
+  function pushCart(entry) { cart.push(entry); saveCart(); }
+
+  /* بعد الإضافة: نرجع للمنيو زي ما كان، والسلة بتفضل في الهيدر والبار السفلي */
+  function addedFeedback(name) {
+    const n = cartCount();
+    toast('أضفنا ' + name + ' للسلة', 'السلة فيها ' + C.fmt(n) + ' · كمّل اختيارك، والسلة تحت أمرك');
+    go('home', true);
+  }
+  function go(v, keepScroll) { view = v; render(keepScroll); }
 
   function openItem(id) {
     const it = itemById(id);
     if (!it) return;
+    returnScroll = window.scrollY;
     curItem = it; curSize = firstSize(it); curAddons = []; curQty = 1; curNotes = '';
     go('item');
   }
@@ -214,7 +242,19 @@
     document.querySelectorAll('[data-ot]').forEach(b => b.onclick = () => setOT(b.dataset.ot));
     document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { cat = b.dataset.cat; render(); const el = document.getElementById('menu-top'); if (el) el.scrollIntoView(); });
     document.querySelectorAll('[data-item]').forEach(b => b.onclick = () => openItem(b.dataset.item));
-    document.querySelectorAll('[data-add]').forEach(b => b.onclick = e => { e.stopPropagation(); openItem(b.dataset.add); });
+    document.querySelectorAll('[data-add]').forEach(b => b.onclick = e => {
+      e.stopPropagation();
+      const it = itemById(b.dataset.add);
+      if (!it) return;
+      /* حاجة من غير أحجام ولا إضافات: تتضاف على طول وتفضل في المنيو */
+      if (!it.sizes && !it.addons) {
+        returnScroll = window.scrollY;
+        pushCart({ itemId: it.id, name: it.name, size: '', addons: [], notes: '', qty: 1, unit: it.price });
+        addedFeedback(it.name);
+      } else {
+        openItem(b.dataset.add);
+      }
+    });
     const cta = document.getElementById('cta-order'); if (cta) cta.onclick = e => { e.preventDefault(); document.getElementById('menu-top').scrollIntoView({ behavior: 'smooth' }); };
 
     if (view === 'item') {
@@ -231,8 +271,8 @@
         const it = curItem;
         const base = it.sizes ? it.sizes[curSize] : it.price;
         const unit = base + curAddons.reduce((s, a) => s + (C.ADDONS.find(x => x.name === a)?.price || 0), 0);
-        cart.push({ itemId: it.id, name: it.name, size: it.sizes ? curSize : '', addons: curAddons.slice(), notes: curNotes.trim(), qty: curQty, unit });
-        saveCart(); go('cart');
+        pushCart({ itemId: it.id, name: it.name, size: it.sizes ? curSize : '', addons: curAddons.slice(), notes: curNotes.trim(), qty: curQty, unit });
+        addedFeedback(it.name + (it.sizes && curSize ? ' (' + curSize + ')' : ''));
       };
     }
 

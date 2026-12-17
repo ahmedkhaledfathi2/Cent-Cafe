@@ -1,4 +1,4 @@
-const CACHE = 'cent-v1';
+const CACHE = 'cent-v2';
 const ASSETS = ['./index.html', './pos.html', './site.html', './style.css', './store.js', './pos.js', './site.js', './manifest-pos.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.allSettled(ASSETS.map(a => c.add(a)))).then(() => self.skipWaiting()));
